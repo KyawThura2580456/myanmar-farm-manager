@@ -1,0 +1,11 @@
+{
+  "appId": "com.myanmar.farmmanager",
+  "appName": "Farm Manager",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#1b5e32"
+  }
+}
