@@ -1,4 +1,4 @@
-// Dashboard module — season KPI summary, quick actions, 7-day reminders & recent transactions.
+// Dashboard module — season KPI summary, quick actions, onboarding guide, 7-day reminders & recent transactions.
 
 import { icon } from '../icons.js';
 import {
@@ -12,7 +12,14 @@ import {
 } from '../i18n.js';
 
 export function renderDashboard(container, ctx) {
-  const { data, navigate, openTransactionModal, toggleTaskComplete } = ctx;
+  const {
+    data,
+    navigate,
+    openTransactionModal,
+    openSeasonsModal,
+    openPlotModal,
+    toggleTaskComplete
+  } = ctx;
 
   // Determine active season; fallback to all transactions if no season exists.
   const activeSeason = data.seasons.find((s) => s.is_active) || data.seasons[0] || null;
@@ -34,7 +41,6 @@ export function renderDashboard(container, ctx) {
       ? t('dashboard.netLoss')
       : t('dashboard.netZero');
 
-  // Plot lookup
   const plotMap = new Map(data.plots.map((p) => [p.id, p]));
 
   // Overdue & next 7 days reminders
@@ -48,16 +54,24 @@ export function renderDashboard(container, ctx) {
   ).length;
 
   const recentTx = data.transactions.slice(0, 5);
-
   const overdueCount = reminders.filter((r) => daysFromToday(r.due_date) < 0).length;
   const todayCount = reminders.filter((r) => daysFromToday(r.due_date) === 0).length;
+
+  const isBrandNew =
+    data.seasons.length === 0 &&
+    data.plots.length === 0 &&
+    data.transactions.length === 0 &&
+    data.tasks.length === 0 &&
+    data.inventory_items.length === 0;
 
   container.innerHTML = `
     <!-- Hero Net Profit / Loss Card -->
     <section class="hero-net-card ${net < 0 ? 'is-loss' : ''}">
       <div class="hero-net-label">
         <span>${escapeHTML(netLabel)}</span>
-        <span class="season-pill">${escapeHTML(activeSeason ? activeSeason.name : t('common.allSeasons'))}</span>
+        <button type="button" id="dash-season-pill" class="season-pill season-pill-btn">
+          ${escapeHTML(activeSeason ? activeSeason.name : t('common.allSeasons'))}
+        </button>
       </div>
       <div class="hero-net-amount">${escapeHTML(formatMMK(net, { showSign: net > 0 }))}</div>
       <div style="font-size:0.8rem;opacity:0.9;">${escapeHTML(t('dashboard.seasonSummary'))}</div>
@@ -85,20 +99,41 @@ export function renderDashboard(container, ctx) {
       </button>
     </section>
 
-    <!-- Farm Snapshot Stats -->
+    ${isBrandNew ? `
+      <!-- Clean First-Time Onboarding Card (No Sample Data) -->
+      <section class="card welcome-card">
+        <div class="section-header">
+          <h2 class="section-title">${icon('sprout')} ${escapeHTML(t('dashboard.welcomeTitle'))}</h2>
+        </div>
+        <p class="section-subtitle" style="margin:0;">${escapeHTML(t('dashboard.welcomeDesc'))}</p>
+        <div class="welcome-steps">
+          <button type="button" id="welcome-add-season" class="btn btn-outline btn-sm btn-block" style="justify-content:flex-start;">
+            ${icon('calendar')} ${escapeHTML(t('dashboard.stepAddSeason'))}
+          </button>
+          <button type="button" id="welcome-add-plot" class="btn btn-outline btn-sm btn-block" style="justify-content:flex-start;">
+            ${icon('land')} ${escapeHTML(t('dashboard.stepAddPlot'))}
+          </button>
+          <button type="button" id="welcome-add-tx" class="btn btn-primary btn-sm btn-block" style="justify-content:flex-start;">
+            ${icon('plus')} ${escapeHTML(t('dashboard.stepAddTx'))}
+          </button>
+        </div>
+      </section>
+    ` : ''}
+
+    <!-- Farm Snapshot Stats (Interactive Shortcuts) -->
     <section class="kpi-grid-3">
-      <div class="mini-stat">
+      <button type="button" id="dash-stat-plots" class="mini-stat mini-stat-btn">
         <div class="mini-stat-value">${escapeHTML(formatNumber(data.plots.length, 0))}</div>
         <div class="mini-stat-label">${escapeHTML(t('dashboard.statsPlots'))}</div>
-      </div>
-      <div class="mini-stat">
+      </button>
+      <button type="button" id="dash-stat-acres" class="mini-stat mini-stat-btn">
         <div class="mini-stat-value">${escapeHTML(formatNumber(totalAcres, 2))}</div>
         <div class="mini-stat-label">${escapeHTML(t('dashboard.statsAcres'))}</div>
-      </div>
-      <div class="mini-stat">
+      </button>
+      <button type="button" id="dash-stat-lowstock" class="mini-stat mini-stat-btn">
         <div class="mini-stat-value ${lowStockCount > 0 ? 'warn' : ''}">${escapeHTML(formatNumber(lowStockCount, 0))}</div>
         <div class="mini-stat-label">${escapeHTML(t('dashboard.statsLowStock'))}</div>
-      </div>
+      </button>
     </section>
 
     <!-- Alert Banners -->
@@ -200,12 +235,23 @@ export function renderDashboard(container, ctx) {
   `;
 
   // Bind events
+  container.querySelector('#dash-season-pill')?.addEventListener('click', () => openSeasonsModal());
   container.querySelector('#dash-quick-expense')?.addEventListener('click', () => {
     openTransactionModal({ type: 'expense', season_id: activeSeason?.id || '' });
   });
   container.querySelector('#dash-quick-income')?.addEventListener('click', () => {
     openTransactionModal({ type: 'income', season_id: activeSeason?.id || '' });
   });
+  container.querySelector('#welcome-add-season')?.addEventListener('click', () => openSeasonsModal());
+  container.querySelector('#welcome-add-plot')?.addEventListener('click', () => openPlotModal({}));
+  container.querySelector('#welcome-add-tx')?.addEventListener('click', () => {
+    openTransactionModal({ type: 'expense', season_id: activeSeason?.id || '' });
+  });
+
+  container.querySelector('#dash-stat-plots')?.addEventListener('click', () => navigate('inventory', 'plots'));
+  container.querySelector('#dash-stat-acres')?.addEventListener('click', () => navigate('inventory', 'plots'));
+  container.querySelector('#dash-stat-lowstock')?.addEventListener('click', () => navigate('inventory', 'warehouse'));
+
   container.querySelector('#dash-go-calendar')?.addEventListener('click', () => navigate('calendar'));
   container.querySelector('#dash-go-ledger')?.addEventListener('click', () => navigate('ledger'));
 

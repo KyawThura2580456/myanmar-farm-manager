@@ -1,6 +1,6 @@
 {
   "name": "farm-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "100% Offline-first Farm Management Software for farmers in Myanmar (Capacitor Android)",
   "main": "index.js",
   "scripts": {

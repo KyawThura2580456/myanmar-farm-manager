@@ -205,12 +205,42 @@ export async function deleteRecord(storeName, id) {
   return true;
 }
 
+// Delete a season, unlink it from transactions, and promote another season if active.
+export async function deleteSeasonCascade(seasonId) {
+  const db = await openDB();
+  const tx = db.transaction([STORES.seasons, STORES.transactions], 'readwrite');
+  const seasonStore = tx.objectStore(STORES.seasons);
+  const txStore = tx.objectStore(STORES.transactions);
+
+  const existing = await reqToPromise(seasonStore.get(seasonId));
+  await reqToPromise(seasonStore.delete(seasonId));
+
+  const now = nowISO();
+  const transactions = await reqToPromise(txStore.getAll());
+  for (const entry of transactions) {
+    if (entry.season_id === seasonId) {
+      await reqToPromise(txStore.put({ ...entry, season_id: '', updated_at: now }));
+    }
+  }
+
+  if (existing && existing.is_active) {
+    const remaining = await reqToPromise(seasonStore.getAll());
+    if (remaining.length > 0 && !remaining.some((s) => s.is_active)) {
+      remaining.sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
+      await reqToPromise(seasonStore.put({ ...remaining[0], is_active: true, updated_at: now }));
+    }
+  }
+
+  await txComplete(tx);
+}
+
 export async function deletePlotCascade(plotId) {
   const db = await openDB();
-  const tx = db.transaction([STORES.plots, STORES.tasks, STORES.transactions], 'readwrite');
+  const tx = db.transaction([STORES.plots, STORES.tasks, STORES.transactions, STORES.inventory_logs], 'readwrite');
   const plotStore = tx.objectStore(STORES.plots);
   const taskStore = tx.objectStore(STORES.tasks);
   const txStore = tx.objectStore(STORES.transactions);
+  const logStore = tx.objectStore(STORES.inventory_logs);
 
   await reqToPromise(plotStore.delete(plotId));
 
@@ -222,12 +252,19 @@ export async function deletePlotCascade(plotId) {
     }
   }
 
-  // Unlink transactions instead of deleting financial history
-  const transactions = await reqToPromise(txStore.getAll());
+  // Unlink transactions and inventory logs instead of deleting financial/stock history
   const now = nowISO();
+  const transactions = await reqToPromise(txStore.getAll());
   for (const entry of transactions) {
     if (entry.plot_id === plotId) {
       await reqToPromise(txStore.put({ ...entry, plot_id: '', updated_at: now }));
+    }
+  }
+
+  const logs = await reqToPromise(logStore.getAll());
+  for (const log of logs) {
+    if (log.plot_id === plotId) {
+      await reqToPromise(logStore.put({ ...log, plot_id: '', updated_at: now }));
     }
   }
 
@@ -433,7 +470,6 @@ export async function importAllData(payload) {
   }
 
   const metaStore = tx.objectStore(STORES.meta);
-  await reqToPromise(metaStore.put({ key: 'seeded', value: true, updated_at: now }));
   if (Array.isArray(data.meta)) {
     for (const entry of data.meta) {
       if (entry && entry.key && entry.key !== 'seeded') {
@@ -453,505 +489,13 @@ export async function importAllData(payload) {
   };
 }
 
-export async function seedDemoData({ force = false } = {}) {
-  const alreadySeeded = await getMeta('seeded');
-  if (alreadySeeded && !force) return false;
-
-  const existingPlots = await getAll(STORES.plots);
-  if (existingPlots.length > 0 && !force) {
-    await setMeta('seeded', true);
-    return false;
-  }
-
-  const now = nowISO();
-  const seasonMonsoonId = generateId();
-  const seasonWinterId = generateId();
-
-  const plotSouthId = generateId();
-  const plotNorthId = generateId();
-  const plotPondId = generateId();
-
-  const seasons = [
-    {
-      id: seasonMonsoonId,
-      name: '၂၀၂၆ မိုးရာသီ',
-      start_date: localDateOffsetISO(-75),
-      end_date: localDateOffsetISO(45),
-      is_active: true,
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: seasonWinterId,
-      name: '၂၀၂၅-၂၆ ဆောင်းရာသီ',
-      start_date: localDateOffsetISO(-200),
-      end_date: localDateOffsetISO(-80),
-      is_active: false,
-      created_at: now,
-      updated_at: now
-    }
-  ];
-
-  const plots = [
-    {
-      id: plotSouthId,
-      name: 'တောင်ဘက်ကွင်း',
-      area_acres: 3.5,
-      crop: 'စပါး (ပေါ်ဆန်းမွှေး)',
-      planting_date: localDateOffsetISO(-52),
-      soil_note: 'ရေသွင်းရေထုတ် ကောင်းမွန်သော လယ်မြေ',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: plotNorthId,
-      name: 'မြောက်ဘက်ကွင်း',
-      area_acres: 2.0,
-      crop: 'မတ်ပဲ',
-      planting_date: localDateOffsetISO(-35),
-      soil_note: 'နုန်းမြေ၊ အစိုဓာတ်ထိန်းအားကောင်း',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: plotPondId,
-      name: 'ရေကန်နားကွင်း',
-      area_acres: 1.5,
-      crop: 'နှမ်းနက်',
-      planting_date: localDateOffsetISO(-28),
-      soil_note: 'ယာမြေ၊ ရေမဝပ်စေရန် ဂရုပြုရန်',
-      created_at: now,
-      updated_at: now
-    }
-  ];
-
-  const transactions = [
-    // Current Monsoon season income
-    {
-      id: generateId(),
-      type: 'income',
-      category: 'crop_sales',
-      amount: 1950000,
-      date: localDateOffsetISO(-6),
-      plot_id: plotSouthId,
-      season_id: seasonMonsoonId,
-      note: 'ပေါ်ဆန်းမွှေးစပါး ၆၅ တင်း ရောင်းချခြင်း (ပွဲစားရုံ)',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'income',
-      category: 'crop_sales',
-      amount: 720000,
-      date: localDateOffsetISO(-2),
-      plot_id: plotNorthId,
-      season_id: seasonMonsoonId,
-      note: 'မတ်ပဲ ၁၂ တင်း လက်လီရောင်းရငွေ',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'income',
-      category: 'other_income',
-      amount: 150000,
-      date: localDateOffsetISO(-11),
-      plot_id: '',
-      season_id: seasonMonsoonId,
-      note: 'ကောက်ရိုးထုံး ရောင်းရငွေ',
-      created_at: now,
-      updated_at: now
-    },
-    // Current Monsoon season expenses
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'seeds',
-      amount: 210000,
-      date: localDateOffsetISO(-52),
-      plot_id: plotSouthId,
-      season_id: seasonMonsoonId,
-      note: 'ပေါ်ဆန်းမွှေး မျိုးစပါး ၇ တင်း ဝယ်ယူ',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'equipment',
-      amount: 180000,
-      date: localDateOffsetISO(-48),
-      plot_id: plotSouthId,
-      season_id: seasonMonsoonId,
-      note: 'ထွန်စက်ငှားရမ်းခ (၃.၅ ဧက)',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'fertilizer',
-      amount: 340000,
-      date: localDateOffsetISO(-30),
-      plot_id: plotSouthId,
-      season_id: seasonMonsoonId,
-      note: 'ယူရီးယားနှင့် ကွန်ပေါင်းမြေဩဇာ ၄ အိတ်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'labor',
-      amount: 260000,
-      date: localDateOffsetISO(-22),
-      plot_id: plotNorthId,
-      season_id: seasonMonsoonId,
-      note: 'ကောက်စိုက်နှင့် ပေါင်းနှုတ်လုပ်သားခ',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'pesticides',
-      amount: 95000,
-      date: localDateOffsetISO(-14),
-      plot_id: plotPondId,
-      season_id: seasonMonsoonId,
-      note: 'ပိုးသတ်ဆေးနှင့် မှိုသတ်ဆေး ဝယ်ယူ',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'other',
-      amount: 65000,
-      date: localDateOffsetISO(-4),
-      plot_id: plotSouthId,
-      season_id: seasonMonsoonId,
-      note: 'ရေစုပ်စက် ဒီဇယ်ဆီဖိုးနှင့် သယ်ယူခ',
-      created_at: now,
-      updated_at: now
-    },
-    // Previous Winter season records
-    {
-      id: generateId(),
-      type: 'income',
-      category: 'crop_sales',
-      amount: 1450000,
-      date: localDateOffsetISO(-92),
-      plot_id: plotNorthId,
-      season_id: seasonWinterId,
-      note: 'ဆောင်းမတ်ပဲ ရိတ်သိမ်းရောင်းရငွေ',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'seeds',
-      amount: 140000,
-      date: localDateOffsetISO(-170),
-      plot_id: plotNorthId,
-      season_id: seasonWinterId,
-      note: 'ဆောင်းမတ်ပဲ မျိုးစေ့ဖိုး',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      type: 'expense',
-      category: 'labor',
-      amount: 210000,
-      date: localDateOffsetISO(-105),
-      plot_id: plotNorthId,
-      season_id: seasonWinterId,
-      note: 'ရိတ်သိမ်းချွေလှေ့ လုပ်သားခ',
-      created_at: now,
-      updated_at: now
-    }
-  ];
-
-  const tasks = [
-    {
-      id: generateId(),
-      plot_id: plotSouthId,
-      stage: 'spraying',
-      title: 'ပိုးသတ်ဆေးနှင့် အားဆေးဖျန်းရန်',
-      due_date: localDateOffsetISO(-2),
-      note: 'မနက်စောစော လေငြိမ်ချိန် ဖျန်းရန်',
-      completed: false,
-      completed_at: null,
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      plot_id: plotNorthId,
-      stage: 'fertilizing',
-      title: 'ပုလဲမြေဩဇာ ဒုတိယအကြိမ်ကျွေးရန်',
-      due_date: localDateOffsetISO(0),
-      note: 'တစ်ဧကလျှင် တစ်အိတ်နှုန်း ကျွေးမည်',
-      completed: false,
-      completed_at: null,
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      plot_id: plotPondId,
-      stage: 'spraying',
-      title: 'နှမ်းပွင့်ချိန် မှိုသတ်ဆေးဖျန်းရန်',
-      due_date: localDateOffsetISO(2),
-      note: 'ရေကန်ဘက်မှ စတင်ဖျန်းရန်',
-      completed: false,
-      completed_at: null,
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      plot_id: plotSouthId,
-      stage: 'harvesting',
-      title: 'ပေါ်ဆန်းမွှေး ရိတ်သိမ်းစက် ကြိုချိတ်ရန်',
-      due_date: localDateOffsetISO(5),
-      note: 'တောင်ဘက်ကွင်း အနှံများ ရင့်မှည့်မှု စစ်ဆေးပြီး ရိတ်သိမ်းရန်',
-      completed: false,
-      completed_at: null,
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      plot_id: plotPondId,
-      stage: 'land_prep',
-      title: 'နောက်သီးနှံအတွက် မြေပြင်ရန် စီစဉ်',
-      due_date: localDateOffsetISO(14),
-      note: 'ထွန်စက်ဆရာနှင့် ကြိုတင်ညှိနှိုင်းရန်',
-      completed: false,
-      completed_at: null,
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      plot_id: plotSouthId,
-      stage: 'sowing',
-      title: 'ပေါ်ဆန်းမွှေး မျိုးစေ့ကြဲပြီး',
-      due_date: localDateOffsetISO(-18),
-      note: 'မျိုးညှောင့်ပေါက်နှုန်း ကောင်းမွန်',
-      completed: true,
-      completed_at: localDateOffsetISO(-18),
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      plot_id: plotNorthId,
-      stage: 'land_prep',
-      title: 'မြောက်ဘက်ကွင်း ထွန်ယက်ပြုပြင်ပြီး',
-      due_date: localDateOffsetISO(-25),
-      note: 'မြေညှိပြီး ရေမြောင်းဖော်ပြီး',
-      completed: true,
-      completed_at: localDateOffsetISO(-25),
-      created_at: now,
-      updated_at: now
-    }
-  ];
-
-  const itemPaddyId = generateId();
-  const itemBeanId = generateId();
-  const itemUreaId = generateId();
-  const itemPesticideId = generateId();
-  const itemSesameId = generateId();
-
-  const inventory_items = [
-    {
-      id: itemPaddyId,
-      name: 'ပေါ်ဆန်းမွှေး စပါး',
-      item_type: 'crop',
-      unit: 'baskets',
-      current_stock: 120,
-      min_alert: 30,
-      note: 'အခြောက်ခံပြီး ဂိုဒေါင်အတွင်း သိမ်းထားသည်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: itemBeanId,
-      name: 'မတ်ပဲ',
-      item_type: 'crop',
-      unit: 'baskets',
-      current_stock: 45,
-      min_alert: 15,
-      note: 'အရည်အသွေးကောင်း ရောင်းရန်အဆင်သင့်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: itemUreaId,
-      name: 'ယူရီးယား မြေဩဇာ',
-      item_type: 'supply',
-      unit: 'bags',
-      current_stock: 18,
-      min_alert: 5,
-      note: '၅၀ ကီလို အိတ်များ',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: itemPesticideId,
-      name: 'ပိုးသတ်ဆေး',
-      item_type: 'supply',
-      unit: 'viss',
-      current_stock: 6,
-      min_alert: 2,
-      note: 'ကလေးများ လက်လှမ်းမမီသောနေရာတွင် ထားရန်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: itemSesameId,
-      name: 'နှမ်းနက်',
-      item_type: 'crop',
-      unit: 'viss',
-      current_stock: 85,
-      min_alert: 20,
-      note: 'ဆီကြိတ်ရန်နှင့် ရောင်းရန်',
-      created_at: now,
-      updated_at: now
-    }
-  ];
-
-  const inventory_logs = [
-    {
-      id: generateId(),
-      item_id: itemPaddyId,
-      direction: 'in',
-      quantity: 185,
-      balance_after: 185,
-      date: localDateOffsetISO(-15),
-      plot_id: plotSouthId,
-      note: 'တောင်ဘက်ကွင်း ရိတ်သိမ်းအဝင်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemPaddyId,
-      direction: 'out',
-      quantity: 65,
-      balance_after: 120,
-      date: localDateOffsetISO(-6),
-      plot_id: plotSouthId,
-      note: 'ပွဲစားရုံသို့ ရောင်းချထွက်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemBeanId,
-      direction: 'in',
-      quantity: 57,
-      balance_after: 57,
-      date: localDateOffsetISO(-10),
-      plot_id: plotNorthId,
-      note: 'မတ်ပဲ သိမ်းဆည်းအဝင်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemBeanId,
-      direction: 'out',
-      quantity: 12,
-      balance_after: 45,
-      date: localDateOffsetISO(-2),
-      plot_id: plotNorthId,
-      note: 'လက်လီရောင်းချထွက်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemUreaId,
-      direction: 'in',
-      quantity: 22,
-      balance_after: 22,
-      date: localDateOffsetISO(-34),
-      plot_id: '',
-      note: 'ဆိုင်မှ ဝယ်ယူဖြည့်တင်း',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemUreaId,
-      direction: 'out',
-      quantity: 4,
-      balance_after: 18,
-      date: localDateOffsetISO(-30),
-      plot_id: plotSouthId,
-      note: 'တောင်ဘက်ကွင်း အသုံးပြု',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemPesticideId,
-      direction: 'in',
-      quantity: 8,
-      balance_after: 8,
-      date: localDateOffsetISO(-16),
-      plot_id: '',
-      note: 'ဝယ်ယူအဝင်',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemPesticideId,
-      direction: 'out',
-      quantity: 2,
-      balance_after: 6,
-      date: localDateOffsetISO(-12),
-      plot_id: plotPondId,
-      note: 'ရေကန်နားကွင်း ဖျန်းဆေး',
-      created_at: now,
-      updated_at: now
-    },
-    {
-      id: generateId(),
-      item_id: itemSesameId,
-      direction: 'in',
-      quantity: 85,
-      balance_after: 85,
-      date: localDateOffsetISO(-9),
-      plot_id: plotPondId,
-      note: 'နှမ်းနက် အခြောက်ခံ သိုလှောင်',
-      created_at: now,
-      updated_at: now
-    }
-  ];
-
+export async function clearAllData() {
   const db = await openDB();
   const tx = db.transaction([...DATA_STORES, STORES.meta], 'readwrite');
-
   for (const storeName of DATA_STORES) {
     await reqToPromise(tx.objectStore(storeName).clear());
   }
-
-  for (const row of seasons) await reqToPromise(tx.objectStore(STORES.seasons).put(row));
-  for (const row of plots) await reqToPromise(tx.objectStore(STORES.plots).put(row));
-  for (const row of transactions) await reqToPromise(tx.objectStore(STORES.transactions).put(row));
-  for (const row of tasks) await reqToPromise(tx.objectStore(STORES.tasks).put(row));
-  for (const row of inventory_items) await reqToPromise(tx.objectStore(STORES.inventory_items).put(row));
-  for (const row of inventory_logs) await reqToPromise(tx.objectStore(STORES.inventory_logs).put(row));
-  await reqToPromise(tx.objectStore(STORES.meta).put({ key: 'seeded', value: true, updated_at: now }));
-
+  await reqToPromise(tx.objectStore(STORES.meta).clear());
   await txComplete(tx);
   return true;
 }

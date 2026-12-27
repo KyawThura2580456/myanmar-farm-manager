@@ -3,17 +3,19 @@
 import {
   STORES,
   openDB,
-  seedDemoData,
   loadAllData,
   addRecord,
   updateRecord,
   deleteRecord,
+  deleteSeasonCascade,
   deletePlotCascade,
   recordStockMovement,
   deleteInventoryItemCascade,
   deleteStockLog,
   exportAllData,
-  importAllData
+  importAllData,
+  clearAllData,
+  localDateOffsetISO
 } from './db.js';
 import {
   t,
@@ -37,6 +39,7 @@ import {
 import { renderCalendar, buildTaskFormHTML } from './modules/calendar.js';
 import {
   renderInventory,
+  setInventorySubTab,
   buildPlotFormHTML,
   buildItemFormHTML,
   buildStockMoveFormHTML
@@ -127,14 +130,82 @@ function showFormError(container, selector, message) {
   errEl.classList.remove('hidden');
 }
 
+// Mobile-friendly file export (Web Share API with File support -> fallback to Blob download)
+async function shareOrDownloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const file = new File([blob], filename, { type: mimeType });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return true;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+      // Fallback to anchor download if share fails
+    }
+  }
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return true;
+}
+
+function csvCell(value) {
+  const str = String(value ?? '').replace(/\r?\n/g, ' ');
+  if (/[",]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+async function exportLedgerCSV(txList = state.data.transactions) {
+  const plotMap = new Map(state.data.plots.map((p) => [p.id, p.name]));
+  const seasonMap = new Map(state.data.seasons.map((s) => [s.id, s.name]));
+
+  const headers = [
+    t('common.date'),
+    t('ledger.type'),
+    t('ledger.category'),
+    t('ledger.amount'),
+    t('ledger.season'),
+    t('ledger.plot'),
+    t('common.note')
+  ];
+
+  const rows = txList.map((tx) => [
+    tx.date || '',
+    tx.type === 'income' ? t('ledger.income') : t('ledger.expense'),
+    t(`ledger.categories.${tx.category}`),
+    tx.type === 'income' ? Number(tx.amount || 0) : -Number(tx.amount || 0),
+    seasonMap.get(tx.season_id) || '',
+    plotMap.get(tx.plot_id) || '',
+    tx.note || ''
+  ]);
+
+  const csvBody = '\uFEFF' + [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+  const saved = await shareOrDownloadFile(`farm-ledger-${todayISO()}.csv`, csvBody, 'text/csv;charset=utf-8');
+  if (saved) showToast(t('ledger.csvExported'));
+}
+
 // ==================== Data & Rendering ====================
 async function refreshAndRender() {
   state.data = await loadAllData();
   renderCurrentTab();
 }
 
-function navigate(tab) {
+function navigate(tab, subTab = null) {
   state.tab = tab;
+  if (tab === 'inventory' && subTab) {
+    setInventorySubTab(subTab);
+  }
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     const active = btn.getAttribute('data-tab') === tab;
     btn.classList.toggle('active', active);
@@ -152,6 +223,7 @@ function getContext() {
     openTransactionModal,
     confirmDeleteTransaction,
     openSeasonsModal,
+    exportLedgerCSV,
     openTaskModal,
     toggleTaskComplete,
     confirmDeleteTask,
@@ -279,31 +351,35 @@ function openSeasonsModal() {
         </div>
       </form>
 
-      <div class="record-list">
-        ${state.data.seasons.map((s) => `
-          <div class="record-item">
-            <div class="record-row" style="align-items:center;">
-              <div class="record-main">
-                <div class="record-title">${escapeHTML(s.name)}</div>
-                <div class="record-meta">
-                  ${s.is_active ? `<span class="badge badge-income">${escapeHTML(t('ledger.activeSeason'))}</span>` : ''}
-                  ${s.start_date ? `<span>${escapeHTML(formatDate(s.start_date))}</span>` : ''}
+      ${state.data.seasons.length === 0 ? `
+        <div class="empty-state">${escapeHTML(t('ledger.noSeasons'))}</div>
+      ` : `
+        <div class="record-list">
+          ${state.data.seasons.map((s) => `
+            <div class="record-item">
+              <div class="record-row" style="align-items:center;">
+                <div class="record-main">
+                  <div class="record-title">${escapeHTML(s.name)}</div>
+                  <div class="record-meta">
+                    ${s.is_active ? `<span class="badge badge-income">${escapeHTML(t('ledger.activeSeason'))}</span>` : ''}
+                    ${s.start_date ? `<span>${escapeHTML(formatDate(s.start_date))}</span>` : ''}
+                  </div>
+                </div>
+                <div class="row-gap">
+                  ${!s.is_active ? `
+                    <button type="button" class="btn btn-outline btn-sm" data-set-active-season="${escapeHTML(s.id)}">
+                      ${escapeHTML(t('ledger.setActive'))}
+                    </button>
+                  ` : ''}
+                  <button type="button" class="action-icon-btn danger" data-delete-season="${escapeHTML(s.id)}" aria-label="${escapeHTML(t('common.delete'))}">
+                    ${icon('trash')}
+                  </button>
                 </div>
               </div>
-              <div class="row-gap">
-                ${!s.is_active ? `
-                  <button type="button" class="btn btn-outline btn-sm" data-set-active-season="${escapeHTML(s.id)}">
-                    ${escapeHTML(t('ledger.setActive'))}
-                  </button>
-                ` : ''}
-                <button type="button" class="action-icon-btn danger" data-delete-season="${escapeHTML(s.id)}" aria-label="${escapeHTML(t('common.delete'))}">
-                  ${icon('trash')}
-                </button>
-              </div>
             </div>
-          </div>
-        `).join('')}
-      </div>
+          `).join('')}
+        </div>
+      `}
     </div>
   `;
 
@@ -351,7 +427,7 @@ function openSeasonsModal() {
             message: t('common.confirmDeleteMsg'),
             confirmLabel: t('common.delete'),
             onConfirm: async () => {
-              await deleteRecord(STORES.seasons, id);
+              await deleteSeasonCascade(id);
               showToast(t('common.deleted'));
               await refreshAndRender();
               openSeasonsModal();
@@ -368,6 +444,14 @@ function openTaskModal(initial = {}) {
   const isEdit = Boolean(initial.id);
   openModal(isEdit ? t('calendar.editTask') : t('calendar.newTask'), buildTaskFormHTML(initial, state.data), {
     onMount: (root) => {
+      const dateInput = root.querySelector('#task-date');
+      root.querySelectorAll('[data-quick-date]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const offset = Number(chip.getAttribute('data-quick-date') || 0);
+          if (dateInput) dateInput.value = localDateOffsetISO(offset);
+        });
+      });
+
       root.querySelector('#task-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -648,9 +732,10 @@ function openStockLogsModal(itemId) {
   });
 }
 
-// ==================== Settings, Export / Import JSON ====================
+// ==================== Settings, Export / Import JSON & Clear Data ====================
 function openSettingsModal() {
   const lang = getLang();
+  const d = state.data;
   const html = `
     <div class="form-stack">
       <div class="settings-card">
@@ -662,10 +747,27 @@ function openSettingsModal() {
       </div>
 
       <div class="settings-card">
+        <h3>${icon('layers')} ${escapeHTML(t('settings.dataSummary'))}</h3>
+        <div class="summary-pill-grid">
+          <div class="summary-pill"><strong>${d.seasons.length}</strong><span>${escapeHTML(t('settings.summarySeasons'))}</span></div>
+          <div class="summary-pill"><strong>${d.plots.length}</strong><span>${escapeHTML(t('settings.summaryPlots'))}</span></div>
+          <div class="summary-pill"><strong>${d.transactions.length}</strong><span>${escapeHTML(t('settings.summaryTx'))}</span></div>
+          <div class="summary-pill"><strong>${d.tasks.length}</strong><span>${escapeHTML(t('settings.summaryTasks'))}</span></div>
+          <div class="summary-pill"><strong>${d.inventory_items.length}</strong><span>${escapeHTML(t('settings.summaryItems'))}</span></div>
+        </div>
+      </div>
+
+      <div class="settings-card">
         <h3>${icon('download')} ${escapeHTML(t('settings.backupSection'))}</h3>
         <p>${escapeHTML(t('settings.backupDesc'))}</p>
         <button type="button" id="btn-export-json" class="btn btn-primary btn-block">
           ${icon('download')} ${escapeHTML(t('settings.exportBtn'))}
+        </button>
+        <button type="button" id="btn-export-csv" class="btn btn-outline btn-block">
+          ${icon('csv')} ${escapeHTML(t('settings.exportCsvBtn'))}
+        </button>
+        <button type="button" id="btn-copy-json" class="btn btn-secondary btn-block">
+          ${icon('copy')} ${escapeHTML(t('settings.copyJsonBtn'))}
         </button>
         <button type="button" id="btn-import-json" class="btn btn-outline btn-block">
           ${icon('upload')} ${escapeHTML(t('settings.importBtn'))}
@@ -673,15 +775,17 @@ function openSettingsModal() {
       </div>
 
       <div class="settings-card">
-        <h3>${icon('refresh')} ${escapeHTML(t('settings.seedSection'))}</h3>
-        <button type="button" id="btn-reset-demo" class="btn btn-danger-outline btn-block">
-          ${icon('refresh')} ${escapeHTML(t('settings.seedBtn'))}
+        <h3 style="color:var(--expense);">${icon('trash')} ${escapeHTML(t('settings.clearSection'))}</h3>
+        <p>${escapeHTML(t('settings.clearDesc'))}</p>
+        <button type="button" id="btn-clear-all" class="btn btn-danger-outline btn-block">
+          ${icon('trash')} ${escapeHTML(t('settings.clearBtn'))}
         </button>
       </div>
 
       <div class="settings-card" style="background:var(--primary-soft);border-color:var(--primary-border);">
         <h3 style="color:var(--primary);">${icon('shield')} ${escapeHTML(t('settings.offlineInfo'))}</h3>
         <p style="color:var(--primary-dark);">${escapeHTML(t('settings.offlineDesc'))}</p>
+        <div style="font-size:0.78rem;font-weight:700;color:var(--primary);">${escapeHTML(t('app.version'))}</div>
       </div>
     </div>
   `;
@@ -700,18 +804,44 @@ function openSettingsModal() {
       root.querySelector('#btn-export-json')?.addEventListener('click', async () => {
         try {
           const snapshot = await exportAllData();
-          const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `farm-manager-backup-${todayISO()}.json`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          showToast(t('settings.exportSuccess'));
+          const saved = await shareOrDownloadFile(
+            `farm-manager-backup-${todayISO()}.json`,
+            JSON.stringify(snapshot, null, 2),
+            'application/json'
+          );
+          if (saved) showToast(t('settings.exportSuccess'));
         } catch {
           showToast(t('settings.importError'), 'error');
+        }
+      });
+
+      root.querySelector('#btn-export-csv')?.addEventListener('click', async () => {
+        try {
+          await exportLedgerCSV(state.data.transactions);
+        } catch {
+          showToast(t('settings.importError'), 'error');
+        }
+      });
+
+      root.querySelector('#btn-copy-json')?.addEventListener('click', async () => {
+        try {
+          const snapshot = await exportAllData();
+          const text = JSON.stringify(snapshot, null, 2);
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          showToast(t('settings.copySuccess'));
+        } catch {
+          showToast(t('settings.copyError'), 'error');
         }
       });
 
@@ -720,15 +850,16 @@ function openSettingsModal() {
         importInput.click();
       });
 
-      root.querySelector('#btn-reset-demo')?.addEventListener('click', () => {
+      root.querySelector('#btn-clear-all')?.addEventListener('click', () => {
         confirmAction({
-          title: t('settings.seedSection'),
-          message: t('settings.seedConfirmMsg'),
-          confirmLabel: t('common.confirm'),
+          title: t('settings.clearConfirmTitle'),
+          message: t('settings.clearConfirmMsg'),
+          confirmLabel: t('common.delete'),
+          danger: true,
           onConfirm: async () => {
-            await seedDemoData({ force: true });
+            await clearAllData();
             await refreshAndRender();
-            showToast(t('settings.seedSuccess'));
+            showToast(t('settings.clearSuccess'));
           }
         });
       });
@@ -792,6 +923,22 @@ function bindGlobalEvents() {
       closeModal();
     }
   });
+
+  // Capacitor Android hardware back button handling
+  const capApp = window.Capacitor?.Plugins?.App;
+  if (capApp && typeof capApp.addListener === 'function') {
+    capApp.addListener('backButton', ({ canGoBack }) => {
+      if (!modalOverlay.classList.contains('hidden')) {
+        closeModal();
+      } else if (state.tab !== 'dashboard') {
+        navigate('dashboard');
+      } else if (canGoBack) {
+        window.history.back();
+      } else if (typeof capApp.exitApp === 'function') {
+        capApp.exitApp();
+      }
+    });
+  }
 }
 
 async function init() {
@@ -801,7 +948,6 @@ async function init() {
 
   try {
     await openDB();
-    await seedDemoData();
     await refreshAndRender();
   } catch (err) {
     console.error('Initialization failed:', err);

@@ -1,4 +1,4 @@
-// Expense & Income Ledger module — Full CRUD, Season/Plot filters, and P&L category totals.
+// Expense & Income Ledger module — Full CRUD, Search, Season/Plot filters, Per-Acre metrics, CSV export & P&L breakdown.
 
 import { icon } from '../icons.js';
 import {
@@ -9,17 +9,27 @@ import {
   escapeHTML
 } from '../i18n.js';
 
-export const EXPENSE_CATEGORIES = ['seeds', 'fertilizer', 'pesticides', 'labor', 'equipment', 'other'];
-export const INCOME_CATEGORIES = ['crop_sales', 'other_income'];
+export const EXPENSE_CATEGORIES = [
+  'seeds',
+  'fertilizer',
+  'pesticides',
+  'labor',
+  'equipment',
+  'fuel_water',
+  'transport',
+  'other'
+];
+export const INCOME_CATEGORIES = ['crop_sales', 'subsidy_loan', 'other_income'];
 
 const ledgerState = {
   seasonId: '__active__', // '__active__', 'all', or season UUID
   plotId: 'all',          // 'all' or plot UUID
-  typeFilter: 'all'       // 'all', 'expense', 'income'
+  typeFilter: 'all',      // 'all', 'expense', 'income'
+  searchQuery: ''
 };
 
 export function renderLedger(container, ctx) {
-  const { data, openTransactionModal, confirmDeleteTransaction, openSeasonsModal } = ctx;
+  const { data, openTransactionModal, confirmDeleteTransaction, openSeasonsModal, exportLedgerCSV } = ctx;
 
   const activeSeason = data.seasons.find((s) => s.is_active) || data.seasons[0] || null;
 
@@ -54,6 +64,15 @@ export function renderLedger(container, ctx) {
     .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
   const net = totalIncome - totalExpense;
 
+  // Per-acre calculation
+  const selectedPlotObj = selectedPlotId !== 'all' ? plotMap.get(selectedPlotId) : null;
+  const areaAcres = selectedPlotObj
+    ? Number(selectedPlotObj.area_acres || 0)
+    : data.plots.reduce((sum, p) => sum + Number(p.area_acres || 0), 0);
+  const hasPerAcre = areaAcres > 0 && pnlTx.length > 0;
+  const costPerAcre = hasPerAcre ? totalExpense / areaAcres : 0;
+  const netPerAcre = hasPerAcre ? net / areaAcres : 0;
+
   // Category totals for P&L breakdown
   const expenseByCat = {};
   const incomeByCat = {};
@@ -69,17 +88,30 @@ export function renderLedger(container, ctx) {
   const expenseBreakdown = Object.entries(expenseByCat).sort((a, b) => b[1] - a[1]);
   const incomeBreakdown = Object.entries(incomeByCat).sort((a, b) => b[1] - a[1]);
 
-  // Filter list by type chip
-  const visibleTx = pnlTx.filter((tx) =>
-    ledgerState.typeFilter === 'all' ? true : tx.type === ledgerState.typeFilter
-  );
+  // Filter list by type chip & search query
+  const q = ledgerState.searchQuery.trim().toLowerCase();
+  const visibleTx = pnlTx.filter((tx) => {
+    if (ledgerState.typeFilter !== 'all' && tx.type !== ledgerState.typeFilter) return false;
+    if (!q) return true;
+    const catLabel = t(`ledger.categories.${tx.category}`).toLowerCase();
+    const plotName = (plotMap.get(tx.plot_id)?.name || '').toLowerCase();
+    const noteText = (tx.note || '').toLowerCase();
+    return catLabel.includes(q) || plotName.includes(q) || noteText.includes(q) || String(tx.amount).includes(q);
+  });
 
   container.innerHTML = `
     <div class="section-header">
       <h2 class="section-title">${escapeHTML(t('ledger.title'))}</h2>
-      <button type="button" id="ledger-manage-seasons" class="btn btn-outline btn-sm">
-        ${icon('calendar')} ${escapeHTML(t('ledger.manageSeasons'))}
-      </button>
+      <div class="row-gap">
+        ${data.transactions.length > 0 ? `
+          <button type="button" id="ledger-export-csv" class="btn btn-secondary btn-sm" title="${escapeHTML(t('ledger.exportCsv'))}">
+            ${icon('csv')} ${escapeHTML(t('ledger.exportCsv'))}
+          </button>
+        ` : ''}
+        <button type="button" id="ledger-manage-seasons" class="btn btn-outline btn-sm">
+          ${icon('calendar')} ${escapeHTML(t('ledger.manageSeasons'))}
+        </button>
+      </div>
     </div>
 
     <!-- Quick Add Buttons -->
@@ -140,6 +172,19 @@ export function renderLedger(container, ctx) {
           ${escapeHTML(formatMMK(net, { showSign: net > 0 }))}
         </span>
       </div>
+
+      ${hasPerAcre ? `
+        <div class="per-acre-bar">
+          <div>
+            <span class="per-acre-label">${escapeHTML(t('ledger.perAcreCost'))}:</span>
+            <strong class="text-expense">${escapeHTML(formatMMK(costPerAcre))}</strong>
+          </div>
+          <div>
+            <span class="per-acre-label">${escapeHTML(t('ledger.perAcreNet'))}:</span>
+            <strong class="${netPerAcre < 0 ? 'text-expense' : 'text-income'}">${escapeHTML(formatMMK(netPerAcre, { showSign: netPerAcre > 0 }))}</strong>
+          </div>
+        </div>
+      ` : ''}
     </section>
 
     <!-- Category P&L Breakdown -->
@@ -185,7 +230,18 @@ export function renderLedger(container, ctx) {
       </section>
     ` : ''}
 
-    <!-- Type Filter Chips -->
+    <!-- Search & Type Filter Chips -->
+    <div class="search-box">
+      <span class="search-icon">${icon('search')}</span>
+      <input
+        id="ledger-search"
+        type="search"
+        class="form-control search-input"
+        placeholder="${escapeHTML(t('ledger.searchPlaceholder'))}"
+        value="${escapeHTML(ledgerState.searchQuery)}"
+      />
+    </div>
+
     <div class="chip-scroll">
       <button type="button" class="filter-chip ${ledgerState.typeFilter === 'all' ? 'active' : ''}" data-type-chip="all">
         ${escapeHTML(t('common.all'))} (${pnlTx.length})
@@ -247,6 +303,10 @@ export function renderLedger(container, ctx) {
   `;
 
   // Event listeners
+  container.querySelector('#ledger-export-csv')?.addEventListener('click', () => {
+    exportLedgerCSV(visibleTx);
+  });
+
   container.querySelector('#ledger-add-expense')?.addEventListener('click', () => {
     openTransactionModal({
       type: 'expense',
@@ -277,6 +337,22 @@ export function renderLedger(container, ctx) {
     renderLedger(container, ctx);
   });
 
+  const searchInput = container.querySelector('#ledger-search');
+  searchInput?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart || e.target.value.length;
+    ledgerState.searchQuery = e.target.value;
+    renderLedger(container, ctx);
+    const nextInput = container.querySelector('#ledger-search');
+    if (nextInput) {
+      nextInput.focus();
+      try {
+        nextInput.setSelectionRange(pos, pos);
+      } catch {
+        // ignore selection errors on search inputs
+      }
+    }
+  });
+
   container.querySelectorAll('[data-type-chip]').forEach((chip) => {
     chip.addEventListener('click', () => {
       ledgerState.typeFilter = chip.getAttribute('data-type-chip');
@@ -300,7 +376,6 @@ export function renderLedger(container, ctx) {
 
 // Reusable modal form builder for Add / Edit Transaction
 export function buildTransactionFormHTML(initial = {}, data) {
-  const isEdit = Boolean(initial.id);
   const type = initial.type === 'income' ? 'income' : 'expense';
   const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
   const selectedCategory = categories.includes(initial.category) ? initial.category : categories[0];
@@ -393,7 +468,7 @@ export function buildTransactionFormHTML(initial = {}, data) {
 
       <div class="form-actions">
         <button type="button" class="btn btn-secondary" data-modal-cancel>${escapeHTML(t('common.cancel'))}</button>
-        <button type="submit" class="btn btn-primary">${escapeHTML(isEdit ? t('common.save') : t('common.save'))}</button>
+        <button type="submit" class="btn btn-primary">${escapeHTML(t('common.save'))}</button>
       </div>
     </form>
   `;

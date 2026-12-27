@@ -13,6 +13,8 @@ import {
 export const FARMING_STAGES = [
   'land_prep',
   'sowing',
+  'irrigation',
+  'weeding',
   'fertilizing',
   'spraying',
   'harvesting'
@@ -253,6 +255,12 @@ export function buildTaskFormHTML(initial = {}, data) {
           value="${escapeHTML(initial.due_date || todayISO())}"
           required
         />
+        <div class="chip-scroll" style="margin-top:4px;">
+          <button type="button" class="filter-chip" data-quick-date="0">${escapeHTML(t('common.today'))}</button>
+          <button type="button" class="filter-chip" data-quick-date="1">${escapeHTML(t('common.tomorrow'))}</button>
+          <button type="button" class="filter-chip" data-quick-date="3">${escapeHTML(t('calendar.quickIn3Days'))}</button>
+          <button type="button" class="filter-chip" data-quick-date="7">${escapeHTML(t('calendar.quickIn7Days'))}</button>
+        </div>
       </div>
 
       <div class="form-group">

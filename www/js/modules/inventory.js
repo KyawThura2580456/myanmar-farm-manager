@@ -1,19 +1,28 @@
-// Land & Storage Inventory module — Farm Plots + Warehouse Inventory with Stock-In/Stock-Out logs.
+// Land & Storage Inventory module — Farm Plots + Warehouse Inventory with Search, Filters & Stock-In/Stock-Out logs.
 
 import { icon } from '../icons.js';
 import {
   t,
   formatNumber,
+  formatMMK,
   formatDate,
   todayISO,
   escapeHTML
 } from '../i18n.js';
 
-export const LOCAL_UNITS = ['baskets', 'bags', 'viss'];
+export const LOCAL_UNITS = ['baskets', 'bags', 'viss', 'kg', 'bottles', 'packs', 'pcs'];
 
 const invState = {
-  subTab: 'plots' // 'plots' | 'warehouse'
+  subTab: 'plots',      // 'plots' | 'warehouse'
+  stockFilter: 'all',   // 'all' | 'crop' | 'supply' | 'low'
+  searchQuery: ''
 };
+
+export function setInventorySubTab(tab) {
+  if (tab === 'plots' || tab === 'warehouse') {
+    invState.subTab = tab;
+  }
+}
 
 export function renderInventory(container, ctx) {
   const {
@@ -29,6 +38,24 @@ export function renderInventory(container, ctx) {
   const totalAcres = data.plots.reduce((sum, p) => sum + Number(p.area_acres || 0), 0);
   const plotMap = new Map(data.plots.map((p) => [p.id, p]));
   const itemMap = new Map(data.inventory_items.map((it) => [it.id, it]));
+
+  // Compute per-plot stats (open tasks & net P&L)
+  const plotStats = new Map();
+  for (const p of data.plots) {
+    plotStats.set(p.id, { openTasks: 0, net: 0, txCount: 0 });
+  }
+  for (const task of data.tasks) {
+    if (!task.completed && plotStats.has(task.plot_id)) {
+      plotStats.get(task.plot_id).openTasks += 1;
+    }
+  }
+  for (const tx of data.transactions) {
+    if (plotStats.has(tx.plot_id)) {
+      const st = plotStats.get(tx.plot_id);
+      st.txCount += 1;
+      st.net += tx.type === 'income' ? Number(tx.amount || 0) : -Number(tx.amount || 0);
+    }
+  }
 
   const renderPlotsSection = () => `
     <section class="kpi-grid-2">
@@ -53,34 +80,61 @@ export function renderInventory(container, ctx) {
       <div class="empty-state">${escapeHTML(t('inventory.noPlots'))}</div>
     ` : `
       <div class="record-list">
-        ${data.plots.map((plot) => `
-          <article class="record-item">
-            <div class="record-row">
-              <div class="record-main">
-                <div class="record-title">${icon('mapPin')} ${escapeHTML(plot.name)}</div>
-                <div class="record-meta">
-                  <span class="badge badge-primary">${escapeHTML(formatNumber(plot.area_acres, 2))} ${escapeHTML(t('common.acres'))}</span>
-                  ${plot.crop ? `<span class="badge badge-income">${icon('sprout')} ${escapeHTML(plot.crop)}</span>` : ''}
-                  ${plot.planting_date ? `<span>${escapeHTML(formatDate(plot.planting_date))}</span>` : ''}
+        ${data.plots.map((plot) => {
+          const st = plotStats.get(plot.id) || { openTasks: 0, net: 0, txCount: 0 };
+          return `
+            <article class="record-item">
+              <div class="record-row">
+                <div class="record-main">
+                  <div class="record-title">${icon('mapPin')} ${escapeHTML(plot.name)}</div>
+                  <div class="record-meta">
+                    <span class="badge badge-primary">${escapeHTML(formatNumber(plot.area_acres, 2))} ${escapeHTML(t('common.acres'))}</span>
+                    ${plot.crop ? `<span class="badge badge-income">${icon('sprout')} ${escapeHTML(plot.crop)}</span>` : ''}
+                    ${plot.planting_date ? `<span>${escapeHTML(formatDate(plot.planting_date))}</span>` : ''}
+                  </div>
+                  ${(st.openTasks > 0 || st.txCount > 0) ? `
+                    <div class="record-meta" style="margin-top:6px;">
+                      ${st.openTasks > 0 ? `<span class="badge badge-warning">${escapeHTML(t('inventory.plotTasksCount', { n: st.openTasks }))}</span>` : ''}
+                      ${st.txCount > 0 ? `<span class="badge ${st.net < 0 ? 'badge-expense' : 'badge-income'}">${escapeHTML(formatMMK(st.net, { showSign: st.net > 0 }))}</span>` : ''}
+                    </div>
+                  ` : ''}
                 </div>
               </div>
-            </div>
-            ${plot.soil_note ? `<p class="record-note">${escapeHTML(plot.soil_note)}</p>` : ''}
-            <div class="record-actions">
-              <button type="button" class="action-icon-btn" data-edit-plot="${escapeHTML(plot.id)}" aria-label="${escapeHTML(t('common.edit'))}">
-                ${icon('edit')}
-              </button>
-              <button type="button" class="action-icon-btn danger" data-delete-plot="${escapeHTML(plot.id)}" aria-label="${escapeHTML(t('common.delete'))}">
-                ${icon('trash')}
-              </button>
-            </div>
-          </article>
-        `).join('')}
+              ${plot.soil_note ? `<p class="record-note">${escapeHTML(plot.soil_note)}</p>` : ''}
+              <div class="record-actions">
+                <button type="button" class="action-icon-btn" data-edit-plot="${escapeHTML(plot.id)}" aria-label="${escapeHTML(t('common.edit'))}">
+                  ${icon('edit')}
+                </button>
+                <button type="button" class="action-icon-btn danger" data-delete-plot="${escapeHTML(plot.id)}" aria-label="${escapeHTML(t('common.delete'))}">
+                  ${icon('trash')}
+                </button>
+              </div>
+            </article>
+          `;
+        }).join('')}
       </div>
     `}
   `;
 
   const renderWarehouseSection = () => {
+    const q = invState.searchQuery.trim().toLowerCase();
+    const filteredItems = data.inventory_items.filter((item) => {
+      const isLow = Number(item.min_alert || 0) > 0 && Number(item.current_stock || 0) <= Number(item.min_alert || 0);
+      if (invState.stockFilter === 'crop' && item.item_type !== 'crop') return false;
+      if (invState.stockFilter === 'supply' && item.item_type !== 'supply') return false;
+      if (invState.stockFilter === 'low' && !isLow) return false;
+      if (q) {
+        const nameMatch = (item.name || '').toLowerCase().includes(q);
+        const noteMatch = (item.note || '').toLowerCase().includes(q);
+        if (!nameMatch && !noteMatch) return false;
+      }
+      return true;
+    });
+
+    const lowCount = data.inventory_items.filter(
+      (item) => Number(item.min_alert || 0) > 0 && Number(item.current_stock || 0) <= Number(item.min_alert || 0)
+    ).length;
+
     const recentLogs = data.inventory_logs.slice(0, 8);
     return `
       <div class="section-header">
@@ -90,11 +144,39 @@ export function renderInventory(container, ctx) {
         </button>
       </div>
 
-      ${data.inventory_items.length === 0 ? `
+      ${data.inventory_items.length > 0 ? `
+        <div class="search-box">
+          <span class="search-icon">${icon('search')}</span>
+          <input
+            id="inv-search"
+            type="search"
+            class="form-control search-input"
+            placeholder="${escapeHTML(t('inventory.searchPlaceholder'))}"
+            value="${escapeHTML(invState.searchQuery)}"
+          />
+        </div>
+
+        <div class="chip-scroll">
+          <button type="button" class="filter-chip ${invState.stockFilter === 'all' ? 'active' : ''}" data-stock-filter="all">
+            ${escapeHTML(t('common.all'))} (${data.inventory_items.length})
+          </button>
+          <button type="button" class="filter-chip ${invState.stockFilter === 'crop' ? 'active' : ''}" data-stock-filter="crop">
+            ${escapeHTML(t('inventory.typeCrop'))}
+          </button>
+          <button type="button" class="filter-chip ${invState.stockFilter === 'supply' ? 'active' : ''}" data-stock-filter="supply">
+            ${escapeHTML(t('inventory.typeSupply'))}
+          </button>
+          <button type="button" class="filter-chip ${invState.stockFilter === 'low' ? 'active' : ''}" data-stock-filter="low">
+            ${escapeHTML(t('inventory.filterLowStock'))} (${lowCount})
+          </button>
+        </div>
+      ` : ''}
+
+      ${filteredItems.length === 0 ? `
         <div class="empty-state">${escapeHTML(t('inventory.noItems'))}</div>
       ` : `
         <div class="record-list">
-          ${data.inventory_items.map((item) => {
+          ${filteredItems.map((item) => {
             const isLow = Number(item.min_alert || 0) > 0 && Number(item.current_stock || 0) <= Number(item.min_alert || 0);
             const unitLabel = t(`inventory.units.${item.unit}`);
             const typeLabel = item.item_type === 'crop' ? t('inventory.typeCrop') : t('inventory.typeSupply');
@@ -199,6 +281,30 @@ export function renderInventory(container, ctx) {
   container.querySelectorAll('[data-inv-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       invState.subTab = btn.getAttribute('data-inv-tab');
+      renderInventory(container, ctx);
+    });
+  });
+
+  // Warehouse search & filter
+  const searchInput = container.querySelector('#inv-search');
+  searchInput?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart || e.target.value.length;
+    invState.searchQuery = e.target.value;
+    renderInventory(container, ctx);
+    const nextInput = container.querySelector('#inv-search');
+    if (nextInput) {
+      nextInput.focus();
+      try {
+        nextInput.setSelectionRange(pos, pos);
+      } catch {
+        // ignore selection errors
+      }
+    }
+  });
+
+  container.querySelectorAll('[data-stock-filter]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      invState.stockFilter = chip.getAttribute('data-stock-filter');
       renderInventory(container, ctx);
     });
   });

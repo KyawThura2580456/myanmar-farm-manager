@@ -6,8 +6,9 @@ const DICT = {
   my: {
     app: {
       title: 'စိုက်ပျိုးရေးမှတ်တမ်း',
-      subtitle: 'အော့ဖ်လိုင်းသုံး စီမံခန့်ခွဲမှုစနစ်',
-      loading: 'ဒေတာများ ဖွင့်နေသည်...'
+      subtitle: 'အော့ဖ်လိုင်း စီမံခန့်ခွဲမှု',
+      loading: 'ဒေတာများ ဖွင့်နေသည်...',
+      version: 'ဗားရှင်း 1.1.0'
     },
     nav: {
       dashboard: 'ပင်မ',
@@ -35,6 +36,7 @@ const DICT = {
       currency: 'ကျပ်',
       acres: 'ဧက',
       today: 'ယနေ့',
+      tomorrow: 'မနက်ဖြန်',
       overdue: 'ရက်လွန်',
       upcoming: 'လာမည့်ရက်',
       daysAgo: '{n} ရက်ကျော်',
@@ -44,7 +46,8 @@ const DICT = {
       requiredError: 'လိုအပ်သော အချက်အလက်များကို ပြည့်စုံစွာ ဖြည့်ပါ။',
       saved: 'သိမ်းဆည်းပြီးပါပြီ',
       updated: 'ပြင်ဆင်ပြီးပါပြီ',
-      deleted: 'ဖျက်ပြီးပါပြီ'
+      deleted: 'ဖျက်ပြီးပါပြီ',
+      searchPlaceholder: 'ရှာဖွေရန်...'
     },
     dashboard: {
       seasonSummary: 'ရာသီချုပ် ငွေစာရင်းအကျဉ်း',
@@ -63,7 +66,12 @@ const DICT = {
       seeAllLedger: 'ငွေစာရင်းအားလုံး',
       statsPlots: 'စိုက်ပျိုးမြေကွင်း',
       statsAcres: 'စုစုပေါင်း ဧက',
-      statsLowStock: 'ဂိုဒေါင် လက်ကျန်နည်း'
+      statsLowStock: 'ဂိုဒေါင် လက်ကျန်နည်း',
+      welcomeTitle: 'စတင်အသုံးပြုရန် အဆင့်များ',
+      welcomeDesc: 'သင့်လယ်ယာဒေတာများကို ကိုယ်တိုင်စတင်ထည့်သွင်းနိုင်ပါသည်။',
+      stepAddSeason: '၁။ စိုက်ပျိုးရာသီ ဖန်တီးမည်',
+      stepAddPlot: '၂။ မြေကွင်း အသစ်ထည့်မည်',
+      stepAddTx: '၃။ ပထမဆုံး ငွေစာရင်းသွင်းမည်'
     },
     ledger: {
       title: 'ကုန်ကျစရိတ်နှင့် ဝင်ငွေမှတ်တမ်း',
@@ -79,23 +87,32 @@ const DICT = {
       season: 'စိုက်ပျိုးရာသီ',
       plot: 'မြေကွင်း',
       filterTitle: 'အမြတ်/အရှုံး စစ်ထုတ်ကြည့်ရန်',
+      searchPlaceholder: 'မှတ်ချက်၊ ခေါင်းစဉ် သို့မဟုတ် ကွင်းအမည်ဖြင့် ရှာရန်...',
       categoryBreakdown: 'ခေါင်းစဉ်အလိုက် စုစုပေါင်း (P&L)',
       transactionsList: 'နေ့စဉ် ငွေစာရင်းမှတ်တမ်း',
       noTransactions: 'ရွေးချယ်ထားသော အခြေအနေအတွက် ငွေစာရင်း မရှိသေးပါ။',
       manageSeasons: 'ရာသီစီမံရန်',
       addSeason: 'ရာသီအသစ်ထည့်',
       seasonName: 'ရာသီအမည်',
-      seasonNamePlaceholder: 'ဥပမာ - ၂၀၂၆ ဆောင်းရာသီ',
+      seasonNamePlaceholder: 'ဥပမာ - ၂၀၂၆ မိုးရာသီ',
       activeSeason: 'လက်ရှိရာသီ',
       setActive: 'လက်ရှိအဖြစ်သတ်မှတ်',
+      noSeasons: 'စိုက်ပျိုးရာသီ မထည့်သွင်းရသေးပါ။',
+      perAcreCost: 'တစ်ဧက ကုန်ကျစရိတ်',
+      perAcreNet: 'တစ်ဧက အသားတင်',
+      exportCsv: 'CSV ထုတ်ယူ',
+      csvExported: 'ငွေစာရင်း CSV ဖိုင်ကို ထုတ်ယူပြီးပါပြီ။',
       categories: {
         seeds: 'မျိုးစေ့',
         fertilizer: 'မြေဩဇာ',
         pesticides: 'ပိုးသတ်ဆေး',
         labor: 'လုပ်သားခ',
         equipment: 'စက်ငှားခ',
+        fuel_water: 'စက်သုံးဆီ / ရေသွင်းခ',
+        transport: 'သယ်ယူပို့ဆောင်ခ',
         other: 'အခြား',
         crop_sales: 'သီးနှံရောင်းရငွေ',
+        subsidy_loan: 'ချေးငွေ / ထောက်ပံ့ငွေ',
         other_income: 'အခြားဝင်ငွေ'
       }
     },
@@ -108,6 +125,8 @@ const DICT = {
       taskTitlePlaceholder: 'ဥပမာ - ယူရီးယားမြေဩဇာကျွေးရန်',
       stage: 'စိုက်ပျိုးအဆင့်',
       dueDate: 'ဆောင်ရွက်ရမည့်ရက်',
+      quickIn3Days: '+၃ ရက်',
+      quickIn7Days: '+၇ ရက်',
       overdueBanner: 'ရက်လွန်အလုပ် {n} ခု ရှိနေပါသည်!',
       todayBanner: 'ယနေ့ ဆောင်ရွက်ရမည့်အလုပ် {n} ခု ရှိပါသည်!',
       groupOverdue: 'ရက်လွန်',
@@ -121,6 +140,8 @@ const DICT = {
       stages: {
         land_prep: 'မြေပြင်ချိန်',
         sowing: 'မျိုးကြဲချိန်',
+        irrigation: 'ရေသွင်းချိန်',
+        weeding: 'ပေါင်းနှုတ်ချိန်',
         fertilizing: 'မြေဩဇာကျွေးချိန်',
         spraying: 'ဆေးဖျန်းချိန်',
         harvesting: 'ရိတ်သိမ်းချိန်'
@@ -140,6 +161,7 @@ const DICT = {
       plantingDate: 'စိုက်ပျိုးရက်စွဲ',
       soilNote: 'မြေဆီလွှာ/မှတ်ချက်',
       noPlots: 'မြေကွင်းမှတ်တမ်း မရှိသေးပါ။',
+      plotTasksCount: 'အလုပ် {n} ခု',
       addItem: 'ပစ္စည်းအသစ်',
       editItem: 'ဂိုဒေါင်ပစ္စည်း ပြင်ဆင်ရန်',
       itemName: 'သီးနှံ / ပစ္စည်းအမည်',
@@ -165,10 +187,16 @@ const DICT = {
       viewLogs: 'မှတ်တမ်း',
       totalPlots: 'စုစုပေါင်းကွင်း',
       totalArea: 'စုစုပေါင်းဧရိယာ',
+      filterLowStock: 'လက်ကျန်နည်း',
+      searchPlaceholder: 'ပစ္စည်းအမည် ရှာရန်...',
       units: {
         baskets: 'တင်း',
         bags: 'အိတ်',
-        viss: 'ပိဿာ'
+        viss: 'ပိဿာ',
+        kg: 'ကီလို',
+        bottles: 'ပုလင်း',
+        packs: 'ထုပ်',
+        pcs: 'ခု'
       }
     },
     settings: {
@@ -176,16 +204,28 @@ const DICT = {
       backupSection: 'ဒေတာ အရန်သိမ်းဆည်းခြင်း (Backup & Restore)',
       backupDesc: 'ဖုန်းပြောင်းလဲခြင်း သို့မဟုတ် ဒေတာပျောက်ဆုံးမှု ကာကွယ်ရန် JSON ဖိုင်အဖြစ် အရန်သိမ်းဆည်းထားနိုင်ပါသည်။',
       exportBtn: 'JSON အဖြစ် ဒေတာထုတ်ယူမည်',
+      exportCsvBtn: 'ငွေစာရင်းကို CSV (Excel) ထုတ်ယူမည်',
+      copyJsonBtn: 'JSON ဒေတာ ကူးယူမည် (Copy)',
       importBtn: 'JSON ဖိုင်မှ ပြန်သွင်းမည်',
       exportSuccess: 'အရန်ဖိုင်ကို သိမ်းဆည်းထုတ်ယူပြီးပါပြီ။',
+      copySuccess: 'JSON အရန်ဒေတာကို Clipboard သို့ ကူးယူပြီးပါပြီ။',
+      copyError: 'Clipboard သို့ ကူးယူ၍ မရပါ။',
       importSuccess: 'ဒေတာများကို အောင်မြင်စွာ ပြန်သွင်းပြီးပါပြီ။',
       importError: 'ဖိုင်ပုံစံ မမှန်ကန်ပါ။ မှန်ကန်သော Farm Manager JSON ဖိုင်ကို ရွေးပါ။',
       importConfirmTitle: 'ဒေတာ ပြန်သွင်းရန် အတည်ပြုပါ',
       importConfirmMsg: 'လက်ရှိဖုန်းထဲရှိ ဒေတာအားလုံးကို JSON ဖိုင်မှ ဒေတာများဖြင့် အစားထိုးပါမည်။ ဆက်လုပ်မလား?',
-      seedSection: 'နမူနာဒေတာနှင့် စမ်းသပ်မှု',
-      seedBtn: 'မြန်မာ နမူနာဒေတာ ပြန်ထည့်မည်',
-      seedConfirmMsg: 'လက်ရှိဒေတာများအားလုံးကို ဖျက်ပြီး နမူနာဒေတာအသစ်များဖြင့် အစားထိုးပါမည်။ သေချာပါသလား?',
-      seedSuccess: 'နမူနာဒေတာများ ထည့်သွင်းပြီးပါပြီ။',
+      dataSummary: 'သိမ်းဆည်းထားသော ဒေတာအကျဉ်း',
+      summarySeasons: 'ရာသီ',
+      summaryPlots: 'မြေကွင်း',
+      summaryTx: 'ငွေစာရင်း',
+      summaryTasks: 'ချိန်ဇယား',
+      summaryItems: 'ဂိုဒေါင်',
+      clearSection: 'ဒေတာအားလုံး ရှင်းလင်းရန်',
+      clearDesc: 'ဖုန်းအတွင်းရှိ မှတ်တမ်းအားလုံးကို ဖျက်ပြီး အသစ်မှ ပြန်လည်စတင်နိုင်ပါသည်။ (မဖျက်မီ JSON အရန်သိမ်းထားပါ)',
+      clearBtn: 'ဒေတာအားလုံး ဖျက်မည်',
+      clearConfirmTitle: 'ဒေတာအားလုံး ဖျက်ရန် အတည်ပြုပါ',
+      clearConfirmMsg: 'ရာသီ၊ မြေကွင်း၊ ငွေစာရင်း၊ ချိန်ဇယားနှင့် ဂိုဒေါင်မှတ်တမ်းအားလုံး အပြီးအပိုင် ဖျက်သိမ်းပါမည်။ သေချာပါသလား?',
+      clearSuccess: 'ဒေတာအားလုံးကို ရှင်းလင်းပြီးပါပြီ။',
       offlineInfo: '၁၀၀% အော့ဖ်လိုင်းစနစ်',
       offlineDesc: 'ဒေတာအားလုံးသည် သင့်ဖုန်းအတွင်း (IndexedDB) တွင်သာ သိမ်းဆည်းထားပြီး အင်တာနက်မလိုဘဲ အသုံးပြုနိုင်ပါသည်။',
       languageLabel: 'ဘာသာစကား / Language'
@@ -194,8 +234,9 @@ const DICT = {
   en: {
     app: {
       title: 'Farm Manager',
-      subtitle: 'Offline Farm Records & Ledger',
-      loading: 'Loading farm data...'
+      subtitle: 'Offline Farm Records',
+      loading: 'Loading farm data...',
+      version: 'Version 1.1.0'
     },
     nav: {
       dashboard: 'Dashboard',
@@ -223,6 +264,7 @@ const DICT = {
       currency: 'MMK',
       acres: 'Acres',
       today: 'Today',
+      tomorrow: 'Tomorrow',
       overdue: 'Overdue',
       upcoming: 'Upcoming',
       daysAgo: '{n}d overdue',
@@ -232,7 +274,8 @@ const DICT = {
       requiredError: 'Please fill in all required fields.',
       saved: 'Saved successfully',
       updated: 'Updated successfully',
-      deleted: 'Deleted successfully'
+      deleted: 'Deleted successfully',
+      searchPlaceholder: 'Search...'
     },
     dashboard: {
       seasonSummary: 'Season Financial Summary',
@@ -251,7 +294,12 @@ const DICT = {
       seeAllLedger: 'Full Ledger',
       statsPlots: 'Farm Plots',
       statsAcres: 'Total Acres',
-      statsLowStock: 'Low Stock Items'
+      statsLowStock: 'Low Stock Items',
+      welcomeTitle: 'Quick Start Setup',
+      welcomeDesc: 'Start recording your own farm data in a few simple steps.',
+      stepAddSeason: '1. Create a Farming Season',
+      stepAddPlot: '2. Add Your First Farm Plot',
+      stepAddTx: '3. Record Your First Transaction'
     },
     ledger: {
       title: 'Expense & Income Ledger',
@@ -267,23 +315,32 @@ const DICT = {
       season: 'Season',
       plot: 'Farm Plot',
       filterTitle: 'Profit & Loss Filter',
+      searchPlaceholder: 'Search by note, category, or plot...',
       categoryBreakdown: 'Category Totals (P&L)',
       transactionsList: 'Daily Transactions',
       noTransactions: 'No transactions match the selected filter.',
       manageSeasons: 'Seasons',
       addSeason: 'Add Season',
       seasonName: 'Season Name',
-      seasonNamePlaceholder: 'e.g. 2026 Winter Season',
+      seasonNamePlaceholder: 'e.g. 2026 Monsoon Season',
       activeSeason: 'Active',
       setActive: 'Set Active',
+      noSeasons: 'No seasons created yet.',
+      perAcreCost: 'Expense / Acre',
+      perAcreNet: 'Net / Acre',
+      exportCsv: 'Export CSV',
+      csvExported: 'Ledger CSV exported.',
       categories: {
         seeds: 'Seeds',
         fertilizer: 'Fertilizer',
         pesticides: 'Pesticides',
         labor: 'Labor',
         equipment: 'Equipment Rental',
+        fuel_water: 'Fuel & Irrigation',
+        transport: 'Transport',
         other: 'Other',
         crop_sales: 'Crop Sales',
+        subsidy_loan: 'Loan / Subsidy',
         other_income: 'Other Income'
       }
     },
@@ -296,6 +353,8 @@ const DICT = {
       taskTitlePlaceholder: 'e.g. Apply Urea fertilizer',
       stage: 'Farming Stage',
       dueDate: 'Due Date',
+      quickIn3Days: '+3 Days',
+      quickIn7Days: '+7 Days',
       overdueBanner: '{n} overdue task(s) need attention!',
       todayBanner: '{n} task(s) scheduled for today!',
       groupOverdue: 'Overdue',
@@ -309,6 +368,8 @@ const DICT = {
       stages: {
         land_prep: 'Land Preparation',
         sowing: 'Sowing',
+        irrigation: 'Irrigation',
+        weeding: 'Weeding',
         fertilizing: 'Fertilizing',
         spraying: 'Spraying',
         harvesting: 'Harvesting'
@@ -328,6 +389,7 @@ const DICT = {
       plantingDate: 'Planting Date',
       soilNote: 'Soil / Notes',
       noPlots: 'No farm plots added yet.',
+      plotTasksCount: '{n} task(s)',
       addItem: 'Add Item',
       editItem: 'Edit Inventory Item',
       itemName: 'Crop / Supply Name',
@@ -353,10 +415,16 @@ const DICT = {
       viewLogs: 'History',
       totalPlots: 'Total Plots',
       totalArea: 'Total Area',
+      filterLowStock: 'Low Stock',
+      searchPlaceholder: 'Search warehouse items...',
       units: {
         baskets: 'Baskets',
         bags: 'Bags',
-        viss: 'Viss'
+        viss: 'Viss',
+        kg: 'kg',
+        bottles: 'Bottles',
+        packs: 'Packs',
+        pcs: 'Pcs'
       }
     },
     settings: {
@@ -364,16 +432,28 @@ const DICT = {
       backupSection: 'Data Backup & Restore (JSON)',
       backupDesc: 'Export all records as a JSON file to keep a safe backup or restore on another phone.',
       exportBtn: 'Export Backup to JSON',
+      exportCsvBtn: 'Export Ledger to CSV (Excel)',
+      copyJsonBtn: 'Copy Backup JSON',
       importBtn: 'Import Backup from JSON',
-      exportSuccess: 'Backup JSON file downloaded.',
+      exportSuccess: 'Backup JSON file saved.',
+      copySuccess: 'Backup JSON copied to clipboard.',
+      copyError: 'Unable to copy to clipboard.',
       importSuccess: 'Backup restored successfully.',
       importError: 'Invalid backup file. Please choose a valid Farm Manager JSON file.',
       importConfirmTitle: 'Confirm Restore',
       importConfirmMsg: 'This will replace all current records with the selected JSON backup. Continue?',
-      seedSection: 'Demo Data',
-      seedBtn: 'Reset with Burmese Demo Data',
-      seedConfirmMsg: 'This will clear current data and reload sample Burmese records. Continue?',
-      seedSuccess: 'Demo data loaded.',
+      dataSummary: 'Saved Data Overview',
+      summarySeasons: 'Seasons',
+      summaryPlots: 'Plots',
+      summaryTx: 'Entries',
+      summaryTasks: 'Tasks',
+      summaryItems: 'Stock',
+      clearSection: 'Clear All Data',
+      clearDesc: 'Delete all saved records on this device and start fresh. Export a JSON backup first if needed.',
+      clearBtn: 'Clear All Data',
+      clearConfirmTitle: 'Confirm Clear All Data',
+      clearConfirmMsg: 'All seasons, plots, ledger entries, tasks, and warehouse records will be permanently erased. Continue?',
+      clearSuccess: 'All data cleared.',
       offlineInfo: '100% Offline-First',
       offlineDesc: 'All data stays securely on your device (IndexedDB). No internet connection required.',
       languageLabel: 'Language / ဘာသာစကား'
@@ -498,6 +578,7 @@ export function formatDate(dateStr) {
 export function formatRelativeDay(dateStr) {
   const diff = daysFromToday(dateStr);
   if (diff === 0) return t('common.today');
+  if (diff === 1) return t('common.tomorrow');
   if (diff < 0) return t('common.daysAgo', { n: Math.abs(diff) });
   return t('common.inDays', { n: diff });
 }
